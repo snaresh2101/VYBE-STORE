@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { supabase } from "./lib/supabase";
 import "./App.css";
@@ -374,8 +373,7 @@ function App() {
 
     await loadVariants();
   }
-
-  // DELETE VARIANT
+    // DELETE VARIANT
 
   async function deleteVariant(id: string) {
     if (!isAdmin) return;
@@ -434,19 +432,21 @@ function App() {
   // CART DETAILS
 
   const cartDetails = useMemo(() => {
-    return cart.map((item) => {
-      const variant = variants.find((v) => v.id === item.variantId);
-      const product = products.find((p) => p.id === variant?.product_id);
+    return cart
+      .map((item) => {
+        const variant = variants.find((v) => v.id === item.variantId);
+        const product = products.find((p) => p.id === variant?.product_id);
 
-      if (!variant || !product) return null;
+        if (!variant || !product) return null;
 
-      return {
-        ...item,
-        variant,
-        product,
-        total: Number(product.price) * item.quantity,
-      };
-    }).filter((item) => item !== null);
+        return {
+          ...item,
+          variant,
+          product,
+          total: Number(product.price) * item.quantity,
+        };
+      })
+      .filter((item) => item !== null);
   }, [cart, variants, products]);
 
   const cartTotal = cartDetails.reduce(
@@ -454,7 +454,10 @@ function App() {
     0
   );
 
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartCount = cart.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
 
   // OPEN PRODUCT DETAILS
 
@@ -508,7 +511,9 @@ function App() {
   }
 
   function removeFromCart(variantId: string) {
-    setCart((old) => old.filter((item) => item.variantId !== variantId));
+    setCart((old) =>
+      old.filter((item) => item.variantId !== variantId)
+    );
   }
 
   return (
@@ -525,20 +530,25 @@ function App() {
           <a href="#">HOME</a>
           <a href="#collection">SHOP</a>
           <a href="#about">ABOUT</a>
+          <a href="#contact">CONTACT</a>
         </nav>
 
         <div className="header-actions">
-          <button onClick={() => {
-            setAdminOpen(!adminOpen);
-            setCartOpen(false);
-          }}>
+          <button
+            onClick={() => {
+              setAdminOpen(!adminOpen);
+              setCartOpen(false);
+            }}
+          >
             {adminOpen ? "STORE" : "ADMIN"}
           </button>
 
-          <button onClick={() => {
-            setCartOpen(true);
-            setAdminOpen(false);
-          }}>
+          <button
+            onClick={() => {
+              setCartOpen(true);
+              setAdminOpen(false);
+            }}
+          >
             BAG ({cartCount})
           </button>
         </div>
@@ -874,11 +884,56 @@ function App() {
                 </div>
               )}
             </section>
-
-            <section className="statement">
+                        <section className="statement">
               <p>VYBE — EST. 2026</p>
               <h2>YOUR STYLE.<br />YOUR RULES.</h2>
               <a href="#collection">FIND YOUR VYBE ↗</a>
+            </section>
+
+            {/* CONTACT SECTION */}
+
+            <section
+              id="contact"
+              style={{
+                padding: "88px 8%",
+                background: "#f5f3ee",
+                color: "#111111",
+                textAlign: "center",
+              }}
+            >
+              <p className="eyebrow">WE'RE HERE TO HELP</p>
+
+              <h2
+                style={{
+                  margin: "12px 0",
+                  fontSize: "clamp(2rem, 5vw, 3.5rem)",
+                }}
+              >
+                CONTACT VYBE<span>.</span>
+              </h2>
+
+              <p
+                style={{
+                  maxWidth: "560px",
+                  margin: "0 auto 22px",
+                  lineHeight: 1.7,
+                }}
+              >
+                Have a question about VYBE or need help?
+                Send our support team an email.
+                We'll get back to you as soon as we can.
+              </p>
+
+              <a
+                href="mailto:vybe.streetwear.in@gmail.com"
+                style={{
+                  color: "#111111",
+                  fontWeight: 700,
+                  textUnderlineOffset: "5px",
+                }}
+              >
+                vybe.streetwear.in@gmail.com
+              </a>
             </section>
           </main>
 
@@ -886,6 +941,7 @@ function App() {
             <a href="#" className="footer-logo">VYBE.</a>
             <p>WEAR YOUR VIBE. © 2026 VYBE.</p>
             <p>BUILT FOR EVERYDAY EXPRESSION.</p>
+            <a href="#contact">CONTACT US</a>
           </footer>
         </>
       )}
@@ -893,8 +949,14 @@ function App() {
       {/* PRODUCT DETAILS */}
 
       {selectedProduct && !adminOpen && (
-        <div className="modal-backdrop" onClick={() => setSelectedProduct(null)}>
-          <div className="product-modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="modal-backdrop"
+          onClick={() => setSelectedProduct(null)}
+        >
+          <div
+            className="product-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               className="modal-close"
               onClick={() => setSelectedProduct(null)}
@@ -919,7 +981,8 @@ function App() {
               <h3>₹{selectedProduct.price}</h3>
 
               <p className="modal-description">
-                {selectedProduct.description || "Premium everyday streetwear. Wear your vibe."}
+                {selectedProduct.description ||
+                  "Premium everyday streetwear. Wear your vibe."}
               </p>
 
               <label>Choose size and colour</label>
@@ -965,8 +1028,14 @@ function App() {
       {/* CART DRAWER */}
 
       {cartOpen && (
-        <div className="cart-backdrop" onClick={() => setCartOpen(false)}>
-          <aside className="cart-drawer" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="cart-backdrop"
+          onClick={() => setCartOpen(false)}
+        >
+          <aside
+            className="cart-drawer"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="cart-heading">
               <h2>YOUR BAG ({cartCount})</h2>
               <button onClick={() => setCartOpen(false)}>×</button>
@@ -976,33 +1045,59 @@ function App() {
               <div className="empty-cart">
                 <h3>Your bag is empty.</h3>
                 <p>Discover your next favourite piece.</p>
-                <button onClick={() => setCartOpen(false)}>CONTINUE SHOPPING</button>
+                <button onClick={() => setCartOpen(false)}>
+                  CONTINUE SHOPPING
+                </button>
               </div>
             ) : (
               <>
                 <div className="cart-items">
                   {cartDetails.map((item) => (
-                    <div className="cart-item" key={item.variantId}>
+                    <div
+                      className="cart-item"
+                      key={item.variantId}
+                    >
                       {productImages[item.product.id] ? (
-                        <img src={productImages[item.product.id]} alt={item.product.name} />
+                        <img
+                          src={productImages[item.product.id]}
+                          alt={item.product.name}
+                        />
                       ) : (
                         <div className="cart-placeholder">V.</div>
                       )}
 
                       <div className="cart-item-details">
                         <strong>{item.product.name}</strong>
-                        <p>{item.variant.color} / {item.variant.size}</p>
+                        <p>
+                          {item.variant.color} / {item.variant.size}
+                        </p>
                         <p>₹{item.product.price}</p>
 
                         <div className="quantity-control">
-                          <button onClick={() => updateQuantity(item.variantId, -1)}>−</button>
+                          <button
+                            onClick={() =>
+                              updateQuantity(item.variantId, -1)
+                            }
+                          >
+                            −
+                          </button>
+
                           <span>{item.quantity}</span>
-                          <button onClick={() => updateQuantity(item.variantId, 1)}>+</button>
+
+                          <button
+                            onClick={() =>
+                              updateQuantity(item.variantId, 1)
+                            }
+                          >
+                            +
+                          </button>
                         </div>
 
                         <button
                           className="remove-item"
-                          onClick={() => removeFromCart(item.variantId)}
+                          onClick={() =>
+                            removeFromCart(item.variantId)
+                          }
                         >
                           REMOVE
                         </button>
@@ -1016,9 +1111,15 @@ function App() {
                 <div className="cart-summary">
                   <div>
                     <span>Subtotal</span>
-                    <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
+                    <strong>
+                      ₹{cartTotal.toLocaleString("en-IN")}
+                    </strong>
                   </div>
-                  <p>Shipping and applicable taxes will be calculated at checkout.</p>
+
+                  <p>
+                    Shipping and applicable taxes will be calculated at checkout.
+                  </p>
+
                   <button disabled>
                     CHECKOUT — COMING SOON
                   </button>
@@ -1028,6 +1129,7 @@ function App() {
           </aside>
         </div>
       )}
+
     </div>
   );
 }
