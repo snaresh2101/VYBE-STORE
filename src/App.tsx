@@ -3,6 +3,37 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { supabase } from "./lib/supabase";
 import "./App.css";
 
+declare global {
+  interface Window {
+    Razorpay: new (options: {
+      key: string;
+      amount: number;
+      currency: string;
+      name: string;
+      description: string;
+      order_id: string;
+      prefill: {
+        name: string;
+        email: string;
+        contact: string;
+      };
+      theme: {
+        color: string;
+      };
+      modal?: {
+        ondismiss?: () => void;
+      };
+      handler: (response: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      }) => void;
+    }) => {
+      open: () => void;
+    };
+  }
+}
+
 type Product = {
   id: string;
   name: string;
@@ -47,15 +78,13 @@ function App() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState("");
 
-  // ADMIN AUTHENTICATION
+  // AUTHENTICATION
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [user, setUser] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [message, setMessage] = useState("");
-
-  // CUSTOMER AUTHENTICATION
 
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
@@ -64,6 +93,22 @@ function App() {
   const [customerPassword, setCustomerPassword] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+
+  // CHECKOUT
+
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [paymentWindowOpen, setPaymentWindowOpen] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState("");
+  const [orderSuccess, setOrderSuccess] = useState(false);
+  const [completedOrderNumber, setCompletedOrderNumber] = useState("");
+
+  const [deliveryName, setDeliveryName] = useState("");
+  const [deliveryPhone, setDeliveryPhone] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryCity, setDeliveryCity] = useState("");
+  const [deliveryState, setDeliveryState] = useState("");
+  const [deliveryPincode, setDeliveryPincode] = useState("");
 
   // PRODUCT FORM
 
@@ -92,10 +137,7 @@ function App() {
 
       if (saved) {
         const parsed = JSON.parse(saved);
-
-        if (Array.isArray(parsed)) {
-          setCart(parsed);
-        }
+        if (Array.isArray(parsed)) setCart(parsed);
       }
     } catch {
       localStorage.removeItem("vybe-cart");
@@ -305,12 +347,13 @@ function App() {
     setCartOpen(false);
     setAuthOpen(false);
     setAdminOpen(false);
+    setCheckoutOpen(false);
   }
 
   // CUSTOMER ACCOUNT BUTTON
 
   function openCustomerAccount() {
-    setAuthMode(user ? "login" : "login");
+    setAuthMode("login");
     setAuthMessage("");
 
     if (user) {
@@ -475,7 +518,6 @@ function App() {
 
   async function deleteVariant(id: string) {
     if (!isAdmin) return;
-
     if (!window.confirm("Delete this variant?")) return;
 
     const { error } = await supabase
@@ -496,7 +538,6 @@ function App() {
 
   async function deleteProduct(id: string) {
     if (!isAdmin) return;
-
     if (!window.confirm("Delete this product and its variants?")) return;
 
     const { error } = await supabase
@@ -653,10 +694,195 @@ function App() {
       return;
     }
 
-    setAuthMessage("");
-    alert(
-      "You're signed in! Delivery details and Razorpay payment will be connected in the next step."
-    );
+    if (cartDetails.length === 0) {
+      setCheckoutMessage("Your cart is empty.");
+      return;
+    }
+
+    setCheckoutMessage("");
+    setOrderSuccess(false);
+    setCompletedOrderNumber("");
+
+    setDeliveryName(user.user_metadata?.full_name || "");
+    setDeliveryPhone("");
+    setDeliveryAddress("");
+    setDeliveryCity("");
+    setDeliveryState("");
+    setDeliveryPincode("");
+
+    setCartOpen(false);
+    setCheckoutOpen(true);
+  }
+
+  // LOAD RAZORPAY CHECKOUT SCRIPT
+
+  async function loadRazorpayScript(): Promise<boolean> {
+    if (window.Razorpay) return true;
+
+    return new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+
+      document.body.appendChild(script);
+    });
+  }
+
+  // SUBMIT CHECKOUT AND OPEN RAZORPAY
+
+  async function submitCheckout(e: FormEvent) {
+    e.preventDefault();
+
+    if (!user) {
+      setCheckoutMessage("Please log in before checkout.");
+      return;
+    }
+
+    if (cartDetails.length === 0) {
+      setCheckoutMessage("Your cart is empty.");
+      return;
+    }
+
+    setCheckoutLoading(true);
+    setCheckoutMessage("Preparing your order...");
+
+    try {
+      const scriptLoaded = await loadRazorpayScript();
+
+      if (!scriptLoaded) {
+        throw new Error("Unable to load Razorpay. Please try again.");
+      }
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        throw new Error("Your session expired. Please log in again.");
+      }
+
+      const address = {
+        fullName: deliveryName.trim(),
+        phone: deliveryPhone.trim(),
+        addressLine: deliveryAddress.trim(),
+        city: deliveryCity.trim(),
+        state: deliveryState.trim(),
+        pincode: deliveryPincode.trim(),
+      };
+
+      const createResponse = await fetch("/api/create-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          items: cart.map((item) => ({
+            variantId: item.variantId,
+            quantity: item.quantity,
+          })),
+          address,
+        }),
+      });
+
+      const orderData = await createResponse.json();
+
+      if (!createResponse.ok) {
+        throw new Error(orderData.error || "Could not create your order.");
+      }
+
+      if (!window.Razorpay) {
+        throw new Error("Razorpay checkout did not load correctly.");
+      }
+
+      setCheckoutMessage("Opening secure payment...");
+
+      const razorpay = new window.Razorpay({
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: "VYBE",
+        description: `Order ${orderData.orderNumber}`,
+        order_id: orderData.razorpayOrderId,
+
+        prefill: {
+          name: deliveryName.trim(),
+          email: user.email || "",
+          contact: deliveryPhone.trim(),
+        },
+
+        theme: {
+          color: "#111111",
+        },
+
+        modal: {
+          ondismiss: () => {
+            setPaymentWindowOpen(false);
+            setCheckoutLoading(false);
+            setCheckoutMessage(
+              "Payment window closed. Your order is still pending."
+            );
+          },
+        },
+
+        handler: async (paymentResponse) => {
+          setCheckoutMessage("Verifying your payment...");
+          setPaymentWindowOpen(false);
+
+          try {
+            const verifyResponse = await fetch("/api/verify-payment", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${session.access_token}`,
+              },
+              body: JSON.stringify({
+                internalOrderId: orderData.internalOrderId,
+                razorpay_order_id: paymentResponse.razorpay_order_id,
+                razorpay_payment_id: paymentResponse.razorpay_payment_id,
+                razorpay_signature: paymentResponse.razorpay_signature,
+              }),
+            });
+
+            const verifyData = await verifyResponse.json();
+
+            if (!verifyResponse.ok || !verifyData.success) {
+              throw new Error(
+                verifyData.error ||
+                "Payment verification needs attention. Please contact support."
+              );
+            }
+
+            setCart([]);
+            setOrderSuccess(true);
+            setCompletedOrderNumber(orderData.orderNumber);
+            setCheckoutMessage("");
+
+            await loadVariants();
+          } catch (error: any) {
+            setCheckoutMessage(
+              error.message ||
+              "Payment verification failed. Please contact support if charged."
+            );
+          } finally {
+            setCheckoutLoading(false);
+          }
+        },
+      });
+
+      setCheckoutMessage("");
+      setCheckoutLoading(false);
+      setPaymentWindowOpen(true);
+      razorpay.open();
+    } catch (error: any) {
+      setCheckoutMessage(
+        error.message || "Checkout failed. Please try again."
+      );
+      setCheckoutLoading(false);
+      setPaymentWindowOpen(false);
+    }
   }
 
   return (
@@ -977,8 +1203,6 @@ function App() {
               </h2>
             </section>
 
-            {/* ABOUT US */}
-
             <section id="about-us" className="policy-section">
               <p className="eyebrow">OUR IDENTITY</p>
               <h2>ABOUT VYBE<span>.</span></h2>
@@ -997,8 +1221,6 @@ function App() {
 
               <p>Not made to fit in. Made to stand out.</p>
             </section>
-
-            {/* COLLECTION */}
 
             <section className="collection" id="collection">
               <div className="section-heading">
@@ -1048,15 +1270,11 @@ function App() {
               )}
             </section>
 
-            {/* BRAND STATEMENT */}
-
             <section className="statement">
               <p>VYBE — EST. 2026</p>
               <h2>YOUR STYLE.<br />YOUR RULES.</h2>
               <a href="#collection">FIND YOUR VYBE ↗</a>
             </section>
-
-            {/* CONTACT */}
 
             <section id="contact" className="policy-section contact-section">
               <p className="eyebrow">WE'RE HERE TO HELP</p>
@@ -1073,8 +1291,6 @@ function App() {
 
               <p>For order-related enquiries, include your order reference.</p>
             </section>
-
-            {/* SHIPPING POLICY */}
 
             <section id="shipping" className="policy-section">
               <p className="eyebrow">DELIVERY INFORMATION</p>
@@ -1119,8 +1335,6 @@ function App() {
               </p>
             </section>
 
-            {/* CANCELLATION AND REFUND POLICY */}
-
             <section id="refunds" className="policy-section">
               <p className="eyebrow">ORDER SUPPORT</p>
               <h2>CANCELLATION & REFUNDS<span>.</span></h2>
@@ -1158,8 +1372,6 @@ function App() {
                 For assistance, email vybe.streetwear.in@gmail.com.
               </p>
             </section>
-
-            {/* PRIVACY POLICY */}
 
             <section id="privacy" className="policy-section">
               <p className="eyebrow">YOUR INFORMATION MATTERS</p>
@@ -1211,8 +1423,6 @@ function App() {
                 in this policy.
               </p>
             </section>
-
-            {/* TERMS AND CONDITIONS */}
 
             <section id="terms" className="policy-section">
               <p className="eyebrow">PLEASE READ</p>
@@ -1381,9 +1591,7 @@ function App() {
                 type="button"
                 disabled={authLoading}
                 onClick={() => {
-                  setAuthMode(
-                    authMode === "login" ? "signup" : "login"
-                  );
+                  setAuthMode(authMode === "login" ? "signup" : "login");
                   setAuthMessage("");
                 }}
               >
@@ -1400,9 +1608,7 @@ function App() {
 
       {user && !adminOpen && (
         <div className="customer-account-status">
-          <span>
-            SIGNED IN: {user.email}
-          </span>
+          <span>SIGNED IN: {user.email}</span>
           <button onClick={logout}>SIGN OUT</button>
         </div>
       )}
@@ -1524,10 +1730,7 @@ function App() {
               <>
                 <div className="cart-items">
                   {cartDetails.map((item) => (
-                    <div
-                      className="cart-item"
-                      key={item.variantId}
-                    >
+                    <div className="cart-item" key={item.variantId}>
                       {productImages[item.product.id] ? (
                         <img
                           src={productImages[item.product.id]}
@@ -1539,16 +1742,12 @@ function App() {
 
                       <div className="cart-item-details">
                         <strong>{item.product.name}</strong>
-                        <p>
-                          {item.variant.color} / {item.variant.size}
-                        </p>
+                        <p>{item.variant.color} / {item.variant.size}</p>
                         <p>₹{item.product.price}</p>
 
                         <div className="quantity-control">
                           <button
-                            onClick={() =>
-                              updateQuantity(item.variantId, -1)
-                            }
+                            onClick={() => updateQuantity(item.variantId, -1)}
                           >
                             −
                           </button>
@@ -1556,9 +1755,7 @@ function App() {
                           <span>{item.quantity}</span>
 
                           <button
-                            onClick={() =>
-                              updateQuantity(item.variantId, 1)
-                            }
+                            onClick={() => updateQuantity(item.variantId, 1)}
                           >
                             +
                           </button>
@@ -1566,9 +1763,7 @@ function App() {
 
                         <button
                           className="remove-item"
-                          onClick={() =>
-                            removeFromCart(item.variantId)
-                          }
+                          onClick={() => removeFromCart(item.variantId)}
                         >
                           REMOVE
                         </button>
@@ -1582,29 +1777,216 @@ function App() {
                 <div className="cart-summary">
                   <div>
                     <span>Subtotal</span>
-                    <strong>
-                      ₹{cartTotal.toLocaleString("en-IN")}
-                    </strong>
+                    <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
                   </div>
 
-                  <p>
-                    Shipping and applicable taxes will be calculated
-                    at checkout.
-                  </p>
+                  <p>Shipping: FREE</p>
 
                   <button onClick={handleCheckout}>
                     {user ? "CONTINUE TO CHECKOUT" : "LOGIN TO CHECKOUT"}
                   </button>
 
-                  {user && (
-                    <p>
-                      Signed in as {user.email}
-                    </p>
-                  )}
+                  {user && <p>Signed in as {user.email}</p>}
                 </div>
               </>
             )}
           </aside>
+        </div>
+      )}
+
+      {/* CHECKOUT MODAL */}
+
+      {checkoutOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!checkoutLoading && !paymentWindowOpen) {
+              setCheckoutOpen(false);
+            }
+          }}
+        >
+          <div
+            className="product-modal customer-auth-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              disabled={checkoutLoading || paymentWindowOpen}
+              onClick={() => setCheckoutOpen(false)}
+            >
+              ×
+            </button>
+
+            <div className="modal-details customer-auth-details">
+
+              {orderSuccess ? (
+                <>
+                  <p className="eyebrow">VYBE / ORDER CONFIRMED</p>
+
+                  <h2>THANK YOU<span>.</span></h2>
+
+                  <p>
+                    Your payment was successfully verified.
+                    Your VYBE order has been confirmed.
+                  </p>
+
+                  <div className="admin-form">
+                    <h3>ORDER DETAILS</h3>
+                    <p>Order number</p>
+                    <strong>{completedOrderNumber}</strong>
+                    <p>Payment status: PAID</p>
+                    <p>We will use your delivery details to fulfil your order.</p>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCheckoutOpen(false);
+                        setOrderSuccess(false);
+                        setCartOpen(false);
+                      }}
+                    >
+                      CONTINUE SHOPPING
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="eyebrow">VYBE / SECURE CHECKOUT</p>
+
+                  <h2>DELIVERY DETAILS<span>.</span></h2>
+
+                  <p>
+                    Enter your delivery information before proceeding
+                    to secure payment.
+                  </p>
+
+                  <form className="admin-form" onSubmit={submitCheckout}>
+                    <label>Full Name</label>
+                    <input
+                      type="text"
+                      value={deliveryName}
+                      onChange={(e) => setDeliveryName(e.target.value)}
+                      placeholder="Your full name"
+                      autoComplete="name"
+                      required
+                      disabled={checkoutLoading}
+                    />
+
+                    <label>Mobile Number</label>
+                    <input
+                      type="tel"
+                      value={deliveryPhone}
+                      onChange={(e) =>
+                        setDeliveryPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
+                      }
+                      placeholder="10-digit mobile number"
+                      pattern="[6-9][0-9]{9}"
+                      title="Enter a valid 10-digit Indian mobile number"
+                      autoComplete="tel"
+                      required
+                      disabled={checkoutLoading}
+                    />
+
+                    <label>Full Delivery Address</label>
+                    <textarea
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="House number, street, area, landmark"
+                      autoComplete="street-address"
+                      required
+                      disabled={checkoutLoading}
+                    />
+
+                    <label>City</label>
+                    <input
+                      type="text"
+                      value={deliveryCity}
+                      onChange={(e) => setDeliveryCity(e.target.value)}
+                      placeholder="City"
+                      autoComplete="address-level2"
+                      required
+                      disabled={checkoutLoading}
+                    />
+
+                    <label>State</label>
+                    <input
+                      type="text"
+                      value={deliveryState}
+                      onChange={(e) => setDeliveryState(e.target.value)}
+                      placeholder="State"
+                      autoComplete="address-level1"
+                      required
+                      disabled={checkoutLoading}
+                    />
+
+                    <label>PIN Code</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={deliveryPincode}
+                      onChange={(e) =>
+                        setDeliveryPincode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                      }
+                      placeholder="6-digit PIN code"
+                      pattern="[0-9]{6}"
+                      title="Enter a valid 6-digit PIN code"
+                      autoComplete="postal-code"
+                      required
+                      disabled={checkoutLoading}
+                    />
+
+                    <div className="checkout-order-summary">
+                      <h3>ORDER SUMMARY</h3>
+
+                      {cartDetails.map((item) => (
+                        <div key={item.variantId}>
+                          <span>
+                            {item.product.name} ({item.variant.size} / {item.variant.color}) × {item.quantity}
+                          </span>
+                          <strong>
+                            ₹{item.total.toLocaleString("en-IN")}
+                          </strong>
+                        </div>
+                      ))}
+
+                      <div>
+                        <span>Subtotal</span>
+                        <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
+                      </div>
+
+                      <div>
+                        <span>Shipping</span>
+                        <strong>FREE</strong>
+                      </div>
+
+                      <div className="checkout-total">
+                        <span>Total</span>
+                        <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
+                      </div>
+                    </div>
+
+                    {checkoutMessage && (
+                      <p role="status">{checkoutMessage}</p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={checkoutLoading || paymentWindowOpen || cartDetails.length === 0}
+                    >
+                      {checkoutLoading
+                        ? "PROCESSING..."
+                        : `PAY SECURELY — ₹${cartTotal.toLocaleString("en-IN")}`}
+                    </button>
+
+                    <p>
+                      Secure payment powered by Razorpay.
+                      Your payment details are handled by the payment provider.
+                    </p>
+                  </form>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
