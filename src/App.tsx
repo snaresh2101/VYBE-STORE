@@ -65,6 +65,26 @@ type CartItem = {
   quantity: number;
 };
 
+type CustomerOrder = {
+  id: string;
+  order_number: string;
+  status: string;
+  payment_status?: string | null;
+  total: number | string;
+  currency?: string | null;
+  created_at: string;
+};
+
+type CustomerOrderItem = {
+  id: string;
+  order_id: string;
+  product_name: string;
+  size: string | null;
+  color: string | null;
+  quantity: number;
+  unit_price: number | string;
+};
+
 function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -93,6 +113,14 @@ function App() {
   const [customerPassword, setCustomerPassword] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+
+  // CUSTOMER ORDER HISTORY
+
+  const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [orderItems, setOrderItems] = useState<CustomerOrderItem[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
 
   // CHECKOUT
 
@@ -554,6 +582,62 @@ function App() {
     await Promise.all([loadProducts(), loadVariants()]);
   }
 
+  // LOAD CUSTOMER ORDER HISTORY
+
+  async function openOrderHistory() {
+    if (!user) {
+      setAuthMode("login");
+      setAuthMessage("Please log in to view your orders.");
+      setAuthOpen(true);
+      return;
+    }
+
+    setOrderHistoryOpen(true);
+    setOrdersLoading(true);
+    setOrdersError("");
+
+    const { data: orderData, error: orderError } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false });
+
+    if (orderError) {
+      console.error("Order history loading error:", orderError.message);
+      setOrdersError("Unable to load your orders. Please try again.");
+      setOrders([]);
+      setOrderItems([]);
+      setOrdersLoading(false);
+      return;
+    }
+
+    const loadedOrders = (orderData || []) as CustomerOrder[];
+    setOrders(loadedOrders);
+
+    if (loadedOrders.length === 0) {
+      setOrderItems([]);
+      setOrdersLoading(false);
+      return;
+    }
+
+    const orderIds = loadedOrders.map((order) => order.id);
+
+    const { data: itemData, error: itemError } = await supabase
+      .from("order_items")
+      .select("*")
+      .in("order_id", orderIds);
+
+    if (itemError) {
+      console.error("Order item history loading error:", itemError.message);
+      setOrdersError("Your orders loaded, but some item details could not be loaded.");
+      setOrderItems([]);
+    } else {
+      setOrderItems((itemData || []) as CustomerOrderItem[]);
+    }
+
+    setOrdersLoading(false);
+  }
+
   // PRODUCT VARIANTS
 
   const productVariants = useMemo(() => {
@@ -911,6 +995,16 @@ function App() {
           >
             {adminOpen ? "STORE" : "ADMIN"}
           </button>
+
+          {user && !adminOpen && (
+            <button
+              type="button"
+              className="header-my-orders"
+              onClick={openOrderHistory}
+            >
+              MY ORDERS
+            </button>
+          )}
 
           <button onClick={openCustomerAccount}>
             {user ? "MY ACCOUNT" : "LOGIN"}
@@ -1604,12 +1698,144 @@ function App() {
         </div>
       )}
 
+      
+
       {/* LOGGED-IN CUSTOMER ACCOUNT */}
 
       {user && !adminOpen && (
         <div className="customer-account-status">
           <span>SIGNED IN: {user.email}</span>
           <button onClick={logout}>SIGN OUT</button>
+        </div>
+      )}
+
+      {/* CUSTOMER ORDER HISTORY */}
+
+      {orderHistoryOpen && user && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setOrderHistoryOpen(false)}
+        >
+          <div
+            className="product-modal customer-auth-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              onClick={() => setOrderHistoryOpen(false)}
+            >
+              ×
+            </button>
+
+            <div className="modal-details customer-auth-details">
+              <p className="eyebrow">VYBE / YOUR ACCOUNT</p>
+              <h2>MY ORDERS<span>.</span></h2>
+              <p>View your purchases and payment status.</p>
+
+              {ordersLoading ? (
+                <p>Loading your orders...</p>
+              ) : ordersError ? (
+                <div className="admin-form">
+                  <p role="alert">{ordersError}</p>
+                  <button type="button" onClick={openOrderHistory}>
+                    TRY AGAIN
+                  </button>
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="admin-form">
+                  <h3>NO ORDERS YET</h3>
+                  <p>Your VYBE purchases will appear here after checkout.</p>
+                  <button
+                    type="button"
+                    onClick={() => setOrderHistoryOpen(false)}
+                  >
+                    CONTINUE SHOPPING
+                  </button>
+                </div>
+              ) : (
+                <div className="admin-content">
+                  {orders.map((order) => {
+                    const itemsForOrder = orderItems.filter(
+                      (item) => item.order_id === order.id
+                    );
+
+                    return (
+                      <div className="admin-form" key={order.id}>
+                        <p className="eyebrow">ORDER REFERENCE</p>
+                        <h3>{order.order_number}</h3>
+                        <p>
+                          Placed on{" "}
+                          {new Date(order.created_at).toLocaleDateString(
+                            "en-IN",
+                            {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            }
+                          )}
+                        </p>
+
+                        <p>
+                          Order status: <strong>{order.status.toUpperCase()}</strong>
+                        </p>
+                        <p>
+                          Payment status:{" "}
+                          <strong>
+                            {(order.payment_status || order.status).toUpperCase()}
+                          </strong>
+                        </p>
+
+                        <div className="checkout-order-summary">
+                          <h3>ITEMS</h3>
+                          {itemsForOrder.length === 0 ? (
+                            <p>Item details are not available for this order.</p>
+                          ) : (
+                            itemsForOrder.map((item) => (
+                              <div key={item.id}>
+                                <span>
+                                  {item.product_name}
+                                  {item.size || item.color
+                                    ? ` (${[item.size, item.color]
+                                        .filter(Boolean)
+                                        .join(" / ")})`
+                                    : ""}{" "}
+                                  × {item.quantity}
+                                </span>
+                                <strong>
+                                  ₹
+                                  {(
+                                    Number(item.unit_price) * item.quantity
+                                  ).toLocaleString("en-IN")}
+                                </strong>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <div className="checkout-order-summary">
+                          <div className="checkout-total">
+                            <span>ORDER TOTAL</span>
+                            <strong>
+                              ₹{Number(order.total).toLocaleString("en-IN")}
+                            </strong>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!ordersLoading && orders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOrderHistoryOpen(false)}
+                >
+                  CLOSE
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
