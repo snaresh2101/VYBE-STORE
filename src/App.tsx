@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { supabase } from "./lib/supabase";
 import "./App.css";
@@ -373,7 +374,8 @@ function App() {
 
     await loadVariants();
   }
-    // DELETE VARIANT
+
+  // DELETE VARIANT
 
   async function deleteVariant(id: string) {
     if (!isAdmin) return;
@@ -421,7 +423,10 @@ function App() {
     if (!selectedProduct) return [];
 
     return variants.filter(
-      (v) => v.product_id === selectedProduct.id && v.is_available
+      (v) =>
+        v.product_id === selectedProduct.id &&
+        v.is_available &&
+        v.stock_quantity > 0
     );
   }, [selectedProduct, variants]);
 
@@ -474,6 +479,18 @@ function App() {
       return;
     }
 
+    const existingItem = cart.find(
+      (item) => item.variantId === selectedVariant.id
+    );
+
+    if (
+      existingItem &&
+      existingItem.quantity >= selectedVariant.stock_quantity
+    ) {
+      alert("Maximum available stock reached.");
+      return;
+    }
+
     setCart((old) => {
       const existing = old.find(
         (item) => item.variantId === selectedVariant.id
@@ -501,11 +518,19 @@ function App() {
   function updateQuantity(variantId: string, amount: number) {
     setCart((old) =>
       old
-        .map((item) =>
-          item.variantId === variantId
-            ? { ...item, quantity: item.quantity + amount }
-            : item
-        )
+        .map((item) => {
+          if (item.variantId !== variantId) return item;
+
+          const variant = variants.find((v) => v.id === variantId);
+          const newQuantity = item.quantity + amount;
+
+          if (amount > 0 && variant && newQuantity > variant.stock_quantity) {
+            alert("Maximum available stock reached.");
+            return item;
+          }
+
+          return { ...item, quantity: newQuantity };
+        })
         .filter((item) => item.quantity > 0)
     );
   }
@@ -602,8 +627,6 @@ function App() {
                 <button onClick={logout}>SIGN OUT</button>
               </div>
 
-              {/* ADD PRODUCT */}
-
               <form className="admin-form" onSubmit={addProduct}>
                 <h2>Add New Product</h2>
 
@@ -672,8 +695,6 @@ function App() {
                 <button type="submit">CREATE PRODUCT</button>
                 <p>{message}</p>
               </form>
-
-              {/* ADD VARIANT */}
 
               <form className="admin-form" onSubmit={addVariant}>
                 <h2>Add Product Variant</h2>
@@ -749,8 +770,6 @@ function App() {
                 <p>{message}</p>
               </form>
 
-              {/* PRODUCTS */}
-
               <h2>Existing Products</h2>
 
               {products.map((product) => (
@@ -771,8 +790,6 @@ function App() {
                 </div>
               ))}
 
-              {/* VARIANTS */}
-
               <h2 className="admin-section-title">Existing Variants</h2>
 
               {variants.length === 0 && <p>No variants added yet.</p>}
@@ -786,9 +803,7 @@ function App() {
                   <div className="admin-product" key={variant.id}>
                     <div>
                       <strong>{product?.name || "Product"}</strong>
-                      <p>
-                        {variant.color} / {variant.size}
-                      </p>
+                      <p>{variant.color} / {variant.size}</p>
                       <p>SKU: {variant.sku || "Not assigned"}</p>
                       <p>Supplier: {variant.supplier || "Not assigned"}</p>
                       <p>Stock: {variant.stock_quantity}</p>
@@ -837,6 +852,29 @@ function App() {
               </h2>
             </section>
 
+            {/* ABOUT US */}
+
+            <section id="about-us" className="policy-section">
+              <p className="eyebrow">OUR IDENTITY</p>
+              <h2>ABOUT VYBE<span>.</span></h2>
+
+              <p>
+                VYBE is a streetwear brand built around individuality,
+                confidence and everyday self-expression.
+              </p>
+
+              <p>
+                We believe style is more than what you wear.
+                It is how you express yourself. Our goal is to bring
+                together clean design, everyday comfort and a distinct
+                streetwear identity.
+              </p>
+
+              <p>Not made to fit in. Made to stand out.</p>
+            </section>
+
+            {/* COLLECTION */}
+
             <section className="collection" id="collection">
               <div className="section-heading">
                 <div>
@@ -884,64 +922,244 @@ function App() {
                 </div>
               )}
             </section>
-                        <section className="statement">
+
+            {/* BRAND STATEMENT */}
+
+            <section className="statement">
               <p>VYBE — EST. 2026</p>
               <h2>YOUR STYLE.<br />YOUR RULES.</h2>
               <a href="#collection">FIND YOUR VYBE ↗</a>
             </section>
 
-            {/* CONTACT SECTION */}
+            {/* CONTACT */}
 
-            <section
-              id="contact"
-              style={{
-                padding: "88px 8%",
-                background: "#f5f3ee",
-                color: "#111111",
-                textAlign: "center",
-              }}
-            >
+            <section id="contact" className="policy-section contact-section">
               <p className="eyebrow">WE'RE HERE TO HELP</p>
+              <h2>CONTACT VYBE<span>.</span></h2>
 
-              <h2
-                style={{
-                  margin: "12px 0",
-                  fontSize: "clamp(2rem, 5vw, 3.5rem)",
-                }}
-              >
-                CONTACT VYBE<span>.</span>
-              </h2>
-
-              <p
-                style={{
-                  maxWidth: "560px",
-                  margin: "0 auto 22px",
-                  lineHeight: 1.7,
-                }}
-              >
-                Have a question about VYBE or need help?
-                Send our support team an email.
-                We'll get back to you as soon as we can.
+              <p>
+                Have a question about VYBE or need help with an order?
+                Our support team is here to assist you.
               </p>
 
-              <a
-                href="mailto:vybe.streetwear.in@gmail.com"
-                style={{
-                  color: "#111111",
-                  fontWeight: 700,
-                  textUnderlineOffset: "5px",
-                }}
-              >
+              <a href="mailto:vybe.streetwear.in@gmail.com">
                 vybe.streetwear.in@gmail.com
               </a>
+
+              <p>For order-related enquiries, include your order reference.</p>
             </section>
+
+            {/* SHIPPING POLICY */}
+
+            <section id="shipping" className="policy-section">
+              <p className="eyebrow">DELIVERY INFORMATION</p>
+              <h2>SHIPPING & DELIVERY<span>.</span></h2>
+
+              <h3>Order Processing</h3>
+              <p>
+                Orders are processed after successful payment confirmation.
+                Products are prepared and fulfilled through our
+                third-party fulfilment partner.
+              </p>
+
+              <h3>Delivery Timelines</h3>
+              <p>
+                Delivery estimates depend on the destination, fulfilment
+                location and courier service. The estimated delivery
+                timeframe will be communicated to customers before
+                completing their purchase.
+              </p>
+
+              <p>
+                Our actual processing and delivery estimates will be
+                published after confirmation with our fulfilment partner.
+              </p>
+
+              <h3>Shipping Charges</h3>
+              <p>
+                Applicable shipping charges will be displayed transparently
+                before payment.
+              </p>
+
+              <h3>Order Tracking</h3>
+              <p>
+                Tracking information will be shared when it becomes
+                available from our fulfilment and courier partners.
+              </p>
+
+              <h3>Delivery Problems</h3>
+              <p>
+                For delayed, damaged or incorrectly delivered orders,
+                contact vybe.streetwear.in@gmail.com with your order details.
+              </p>
+            </section>
+
+            {/* CANCELLATION AND REFUND POLICY */}
+
+            <section id="refunds" className="policy-section">
+              <p className="eyebrow">ORDER SUPPORT</p>
+              <h2>CANCELLATION & REFUNDS<span>.</span></h2>
+
+              <h3>Order Cancellation</h3>
+              <p>
+                Cancellation requests should be submitted as soon as
+                possible after placing an order. Whether cancellation
+                is possible depends on whether fulfilment has started.
+              </p>
+
+              <h3>Returns and Replacements</h3>
+              <p>
+                If you receive a damaged, defective or incorrect item,
+                contact us with your order details and clear photographs
+                of the issue.
+              </p>
+
+              <h3>Refunds</h3>
+              <p>
+                Approved refunds will be processed through the original
+                payment method, subject to payment provider processing
+                timelines.
+              </p>
+
+              <h3>Important Information</h3>
+              <p>
+                Our final return window, eligible reasons, cancellation
+                deadline, replacement conditions and refund processing
+                timeline must be confirmed and published before accepting
+                customer orders.
+              </p>
+
+              <p>
+                For assistance, email vybe.streetwear.in@gmail.com.
+              </p>
+            </section>
+
+            {/* PRIVACY POLICY */}
+
+            <section id="privacy" className="policy-section">
+              <p className="eyebrow">YOUR INFORMATION MATTERS</p>
+              <h2>PRIVACY POLICY<span>.</span></h2>
+
+              <h3>Information We Collect</h3>
+              <p>
+                We may collect information such as your name, email
+                address, delivery address, contact details and order
+                information when you use our website.
+              </p>
+
+              <h3>How We Use Your Information</h3>
+              <p>
+                Information is used to process orders, provide customer
+                support, communicate order updates, maintain our website
+                and prevent fraudulent activity.
+              </p>
+
+              <h3>Payment Information</h3>
+              <p>
+                Payments are intended to be handled by authorised
+                third-party payment providers. VYBE does not intend
+                to store customers' complete card or banking credentials.
+              </p>
+
+              <h3>Third-Party Services</h3>
+              <p>
+                We may share necessary order information with fulfilment,
+                delivery, hosting and payment partners to provide our
+                services.
+              </p>
+
+              <h3>Data Security</h3>
+              <p>
+                We take reasonable steps to protect customer information.
+                However, no online system can guarantee absolute security.
+              </p>
+
+              <h3>Privacy Requests</h3>
+              <p>
+                For privacy-related questions or requests, email
+                vybe.streetwear.in@gmail.com.
+              </p>
+
+              <p>
+                Our final data-retention, deletion, analytics, cookie
+                and third-party data-sharing practices will be reflected
+                in this policy.
+              </p>
+            </section>
+
+            {/* TERMS AND CONDITIONS */}
+
+            <section id="terms" className="policy-section">
+              <p className="eyebrow">PLEASE READ</p>
+              <h2>TERMS & CONDITIONS<span>.</span></h2>
+
+              <h3>Website Use</h3>
+              <p>
+                By accessing the VYBE website, you agree to use it lawfully
+                and not interfere with its operation or security.
+              </p>
+
+              <h3>Product Information</h3>
+              <p>
+                We aim to display accurate product descriptions, images,
+                colours and prices. Actual product appearance may vary
+                slightly due to screen settings and manufacturing variations.
+              </p>
+
+              <h3>Orders and Payments</h3>
+              <p>
+                Orders are subject to availability and successful payment
+                confirmation. Orders are also subject to the applicable
+                cancellation and refund policy.
+              </p>
+
+              <h3>Intellectual Property</h3>
+              <p>
+                VYBE branding, original designs, graphics and website
+                content may not be copied, reproduced or commercially
+                used without permission.
+              </p>
+
+              <h3>Changes to Terms</h3>
+              <p>
+                We may update these terms when our services or applicable
+                requirements change. Updated terms will be published
+                on this page.
+              </p>
+
+              <h3>Contact</h3>
+              <p>
+                Questions about these terms can be sent to
+                vybe.streetwear.in@gmail.com.
+              </p>
+
+              <p>
+                Applicable business identity, jurisdiction, governing
+                law and dispute-resolution details must be confirmed
+                before publication.
+              </p>
+            </section>
+
           </main>
+
+          {/* FOOTER */}
 
           <footer>
             <a href="#" className="footer-logo">VYBE.</a>
+
             <p>WEAR YOUR VIBE. © 2026 VYBE.</p>
             <p>BUILT FOR EVERYDAY EXPRESSION.</p>
-            <a href="#contact">CONTACT US</a>
+
+            <div className="footer-links">
+              <a href="#about-us">ABOUT US</a>
+              <a href="#contact">CONTACT US</a>
+              <a href="#shipping">SHIPPING & DELIVERY</a>
+              <a href="#refunds">CANCELLATION & REFUNDS</a>
+              <a href="#privacy">PRIVACY POLICY</a>
+              <a href="#terms">TERMS & CONDITIONS</a>
+            </div>
+
+            <p>© 2026 VYBE. ALL RIGHTS RESERVED.</p>
           </footer>
         </>
       )}
@@ -989,7 +1207,7 @@ function App() {
 
               {availableVariants.length === 0 ? (
                 <p className="empty-variants">
-                  No available variants yet. Please check back soon.
+                  No available variants in stock yet. Please check back soon.
                 </p>
               ) : (
                 <div className="variant-options">
@@ -1117,7 +1335,8 @@ function App() {
                   </div>
 
                   <p>
-                    Shipping and applicable taxes will be calculated at checkout.
+                    Shipping and applicable taxes will be calculated
+                    at checkout.
                   </p>
 
                   <button disabled>
