@@ -47,11 +47,23 @@ function App() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState("");
 
+  // ADMIN AUTHENTICATION
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [user, setUser] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [message, setMessage] = useState("");
+
+  // CUSTOMER AUTHENTICATION
+
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [customerName, setCustomerName] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerPassword, setCustomerPassword] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
 
   // PRODUCT FORM
 
@@ -77,9 +89,13 @@ function App() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem("vybe-cart");
+
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setCart(parsed);
+
+        if (Array.isArray(parsed)) {
+          setCart(parsed);
+        }
       }
     } catch {
       localStorage.removeItem("vybe-cart");
@@ -149,8 +165,6 @@ function App() {
       return;
     }
 
-    console.log("VYBE variants loaded from Supabase:", data);
-
     setVariants((data || []) as Variant[]);
   }
 
@@ -170,7 +184,7 @@ function App() {
     setCategories(data || []);
   }
 
-  // AUTHENTICATION
+  // AUTHENTICATION AND ADMIN ROLE
 
   async function checkUser(sessionUser: any) {
     setUser(sessionUser);
@@ -213,7 +227,7 @@ function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  // LOGIN
+  // ADMIN LOGIN
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -227,11 +241,83 @@ function App() {
     setMessage(error ? error.message : "Login successful.");
   }
 
+  // CUSTOMER LOGIN AND SIGNUP
+
+  async function customerAuth(e: FormEvent) {
+    e.preventDefault();
+
+    setAuthLoading(true);
+    setAuthMessage(
+      authMode === "signup" ? "Creating account..." : "Signing in..."
+    );
+
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email: customerEmail.trim(),
+          password: customerPassword,
+          options: {
+            data: {
+              full_name: customerName.trim(),
+            },
+          },
+        });
+
+        if (error) throw error;
+
+        if (data.session) {
+          setAuthMessage("Account created successfully!");
+          setAuthOpen(false);
+          setCartOpen(true);
+          setCustomerPassword("");
+        } else {
+          setAuthMessage(
+            "Account created! Please verify your email, then log in."
+          );
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: customerEmail.trim(),
+          password: customerPassword,
+        });
+
+        if (error) throw error;
+
+        setAuthMessage("Login successful!");
+        setAuthOpen(false);
+        setCartOpen(true);
+        setCustomerPassword("");
+      }
+    } catch (error: any) {
+      setAuthMessage(error.message || "Authentication failed.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
   // LOGOUT
 
   async function logout() {
     await supabase.auth.signOut();
+
     setMessage("Signed out.");
+    setAuthMessage("");
+    setCartOpen(false);
+    setAuthOpen(false);
+    setAdminOpen(false);
+  }
+
+  // CUSTOMER ACCOUNT BUTTON
+
+  function openCustomerAccount() {
+    setAuthMode(user ? "login" : "login");
+    setAuthMessage("");
+
+    if (user) {
+      setAuthOpen(false);
+    } else {
+      setAuthOpen(true);
+    }
   }
 
   // ADD PRODUCT
@@ -428,8 +514,6 @@ function App() {
   }
 
   // PRODUCT VARIANTS
-  // Show ALL variants for the selected product.
-  // Stock and availability are checked separately.
 
   const productVariants = useMemo(() => {
     if (!selectedProduct) return [];
@@ -440,8 +524,6 @@ function App() {
         String(selectedProduct.id).trim()
     );
   }, [selectedProduct, variants]);
-
-  // Only an available, in-stock variant can be selected for purchase.
 
   const selectedVariant = productVariants.find(
     (variant) =>
@@ -485,8 +567,6 @@ function App() {
   function openProduct(product: Product) {
     setSelectedProduct(product);
     setSelectedVariantId("");
-
-    console.log("VYBE selected product:", product.id, product.name);
   }
 
   // ADD TO CART
@@ -563,6 +643,22 @@ function App() {
     );
   }
 
+  // CHECKOUT ACCESS
+
+  function handleCheckout() {
+    if (!user) {
+      setAuthMode("login");
+      setAuthMessage("");
+      setAuthOpen(true);
+      return;
+    }
+
+    setAuthMessage("");
+    alert(
+      "You're signed in! Delivery details and Razorpay payment will be connected in the next step."
+    );
+  }
+
   return (
     <div className="app">
 
@@ -588,6 +684,10 @@ function App() {
             }}
           >
             {adminOpen ? "STORE" : "ADMIN"}
+          </button>
+
+          <button onClick={openCustomerAccount}>
+            {user ? "MY ACCOUNT" : "LOGIN"}
           </button>
 
           <button
@@ -1164,7 +1264,6 @@ function App() {
                 before publication.
               </p>
             </section>
-
           </main>
 
           {/* FOOTER */}
@@ -1187,6 +1286,125 @@ function App() {
             <p>© 2026 VYBE. ALL RIGHTS RESERVED.</p>
           </footer>
         </>
+      )}
+
+      {/* CUSTOMER AUTHENTICATION MODAL */}
+
+      {authOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!authLoading) setAuthOpen(false);
+          }}
+        >
+          <div
+            className="product-modal customer-auth-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              onClick={() => setAuthOpen(false)}
+              disabled={authLoading}
+            >
+              ×
+            </button>
+
+            <div className="modal-details customer-auth-details">
+              <p className="eyebrow">WELCOME TO VYBE</p>
+
+              <h2>
+                {authMode === "login" ? "YOUR ACCOUNT." : "JOIN THE VYBE."}
+              </h2>
+
+              <p>
+                {authMode === "login"
+                  ? "Sign in to continue with your purchase."
+                  : "Create your account and discover your VYBE."}
+              </p>
+
+              <form className="admin-form" onSubmit={customerAuth}>
+                {authMode === "signup" && (
+                  <>
+                    <label>Full Name</label>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Your name"
+                      autoComplete="name"
+                      required
+                    />
+                  </>
+                )}
+
+                <label>Email Address</label>
+                <input
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                />
+
+                <label>Password</label>
+                <input
+                  type="password"
+                  value={customerPassword}
+                  onChange={(e) => setCustomerPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  autoComplete={
+                    authMode === "login" ? "current-password" : "new-password"
+                  }
+                  minLength={6}
+                  required
+                />
+
+                <button type="submit" disabled={authLoading}>
+                  {authLoading
+                    ? "PLEASE WAIT..."
+                    : authMode === "login"
+                      ? "SIGN IN"
+                      : "CREATE ACCOUNT"}
+                </button>
+
+                <p>{authMessage}</p>
+              </form>
+
+              <p>
+                {authMode === "login"
+                  ? "Don't have an account?"
+                  : "Already have an account?"}
+              </p>
+
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => {
+                  setAuthMode(
+                    authMode === "login" ? "signup" : "login"
+                  );
+                  setAuthMessage("");
+                }}
+              >
+                {authMode === "login"
+                  ? "CREATE AN ACCOUNT"
+                  : "LOGIN INSTEAD"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LOGGED-IN CUSTOMER ACCOUNT */}
+
+      {user && !adminOpen && (
+        <div className="customer-account-status">
+          <span>
+            SIGNED IN: {user.email}
+          </span>
+          <button onClick={logout}>SIGN OUT</button>
+        </div>
       )}
 
       {/* PRODUCT DETAILS */}
@@ -1271,7 +1489,7 @@ function App() {
               </button>
 
               <p className="modal-note">
-                Secure checkout will be enabled after payment integration.
+                Sign in is required before completing your purchase.
               </p>
             </div>
           </div>
@@ -1374,9 +1592,15 @@ function App() {
                     at checkout.
                   </p>
 
-                  <button disabled>
-                    CHECKOUT — COMING SOON
+                  <button onClick={handleCheckout}>
+                    {user ? "CONTINUE TO CHECKOUT" : "LOGIN TO CHECKOUT"}
                   </button>
+
+                  {user && (
+                    <p>
+                      Signed in as {user.email}
+                    </p>
+                  )}
                 </div>
               </>
             )}
