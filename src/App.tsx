@@ -116,7 +116,7 @@ function App() {
         .order("display_order", { ascending: true });
 
       if (imageError) {
-        console.error(imageError.message);
+        console.error("Image loading error:", imageError.message);
       } else {
         const imageMap: Record<string, string> = {};
 
@@ -145,10 +145,13 @@ function App() {
 
     if (error) {
       console.error("Variant loading error:", error.message);
+      setVariants([]);
       return;
     }
 
-    setVariants(data || []);
+    console.log("VYBE variants loaded from Supabase:", data);
+
+    setVariants((data || []) as Variant[]);
   }
 
   // LOAD CATEGORIES
@@ -346,6 +349,13 @@ function App() {
       return;
     }
 
+    const stock = Number(variantStock);
+
+    if (!Number.isInteger(stock) || stock < 0) {
+      setMessage("Enter a valid stock quantity.");
+      return;
+    }
+
     setMessage("Adding variant...");
 
     const { error } = await supabase
@@ -357,7 +367,7 @@ function App() {
         sku: variantSku.trim() || null,
         supplier: variantSupplier || null,
         supplier_variant_id: supplierVariantId.trim() || null,
-        stock_quantity: Number(variantStock),
+        stock_quantity: stock,
         is_available: true,
       });
 
@@ -418,20 +428,26 @@ function App() {
   }
 
   // PRODUCT VARIANTS
+  // Show ALL variants for the selected product.
+  // Stock and availability are checked separately.
 
-  const availableVariants = useMemo(() => {
+  const productVariants = useMemo(() => {
     if (!selectedProduct) return [];
 
     return variants.filter(
-      (v) =>
-        v.product_id === selectedProduct.id &&
-        v.is_available &&
-        v.stock_quantity > 0
+      (variant) =>
+        String(variant.product_id).trim() ===
+        String(selectedProduct.id).trim()
     );
   }, [selectedProduct, variants]);
 
-  const selectedVariant = availableVariants.find(
-    (v) => v.id === selectedVariantId
+  // Only an available, in-stock variant can be selected for purchase.
+
+  const selectedVariant = productVariants.find(
+    (variant) =>
+      variant.id === selectedVariantId &&
+      variant.is_available === true &&
+      Number(variant.stock_quantity) > 0
   );
 
   // CART DETAILS
@@ -469,13 +485,15 @@ function App() {
   function openProduct(product: Product) {
     setSelectedProduct(product);
     setSelectedVariantId("");
+
+    console.log("VYBE selected product:", product.id, product.name);
   }
 
   // ADD TO CART
 
   function addToCart() {
     if (!selectedVariant) {
-      alert("Please select a size and colour.");
+      alert("Please select an available size and colour.");
       return;
     }
 
@@ -485,7 +503,7 @@ function App() {
 
     if (
       existingItem &&
-      existingItem.quantity >= selectedVariant.stock_quantity
+      existingItem.quantity >= Number(selectedVariant.stock_quantity)
     ) {
       alert("Maximum available stock reached.");
       return;
@@ -524,7 +542,11 @@ function App() {
           const variant = variants.find((v) => v.id === variantId);
           const newQuantity = item.quantity + amount;
 
-          if (amount > 0 && variant && newQuantity > variant.stock_quantity) {
+          if (
+            amount > 0 &&
+            variant &&
+            newQuantity > Number(variant.stock_quantity)
+          ) {
             alert("Maximum available stock reached.");
             return item;
           }
@@ -807,6 +829,9 @@ function App() {
                       <p>SKU: {variant.sku || "Not assigned"}</p>
                       <p>Supplier: {variant.supplier || "Not assigned"}</p>
                       <p>Stock: {variant.stock_quantity}</p>
+                      <p>
+                        Status: {variant.is_available ? "Available" : "Unavailable"}
+                      </p>
                     </div>
 
                     <button onClick={() => deleteVariant(variant.id)}>
@@ -1205,25 +1230,35 @@ function App() {
 
               <label>Choose size and colour</label>
 
-              {availableVariants.length === 0 ? (
+              {productVariants.length === 0 ? (
                 <p className="empty-variants">
-                  No available variants in stock yet. Please check back soon.
+                  No variants found for this product yet.
+                  Please check back soon.
                 </p>
               ) : (
                 <div className="variant-options">
-                  {availableVariants.map((variant) => (
-                    <button
-                      key={variant.id}
-                      className={
-                        selectedVariantId === variant.id
-                          ? "variant-option selected"
-                          : "variant-option"
-                      }
-                      onClick={() => setSelectedVariantId(variant.id)}
-                    >
-                      {variant.size} / {variant.color}
-                    </button>
-                  ))}
+                  {productVariants.map((variant) => {
+                    const inStock =
+                      variant.is_available === true &&
+                      Number(variant.stock_quantity) > 0;
+
+                    return (
+                      <button
+                        type="button"
+                        key={variant.id}
+                        disabled={!inStock}
+                        className={[
+                          "variant-option",
+                          selectedVariantId === variant.id ? "selected" : "",
+                          !inStock ? "sold-out" : "",
+                        ].filter(Boolean).join(" ")}
+                        onClick={() => setSelectedVariantId(variant.id)}
+                      >
+                        {variant.size} / {variant.color}
+                        {!inStock ? " — SOLD OUT" : ""}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
